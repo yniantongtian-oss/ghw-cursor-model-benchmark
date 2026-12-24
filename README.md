@@ -28,3 +28,12 @@ python benchmark/cross_test.py
 ```
 
 PRs are left open on purpose (not merged) so each model’s original branch stays intact.
+
+### Reproduce the score table
+
+```bash
+python benchmark/cross_test.py --json
+python -m pytest -q benchmark/cross_test.py
+```
+
+The JSON report includes pass counts and individual failures. It omits wall-clock timings so successive runs can be compared directly. Add `--strict` to return exit code 1 if any implementation fails any case. The archived results above intentionally include failures, so strict mode currently exits 1. The default report remains informational.

@@ -7,7 +7,9 @@ or:
 """
 from __future__ import annotations
 
+import argparse
 import importlib.util
+import json
 import time
 from pathlib import Path
 
@@ -53,7 +55,7 @@ def load_reverse(path: Path):
     return mod.reverse_text
 
 
-def run() -> dict[str, list[tuple[str, bool, str]]]:
+def run(*, verbose: bool = True) -> dict[str, list[tuple[str, bool, str]]]:
     results: dict[str, list[tuple[str, bool, str]]] = {}
     for key, label, path in MODELS:
         fn = load_reverse(path)
@@ -71,6 +73,8 @@ def run() -> dict[str, list[tuple[str, bool, str]]]:
         elapsed_ms = (time.perf_counter() - t0) * 1000
         passed = sum(1 for _, ok, _ in rows if ok)
         results[key] = rows
+        if not verbose:
+            continue
         print(f"=== {label}: {passed}/{len(rows)} in {elapsed_ms:.1f}ms ===")
         for case_id, ok, detail in rows:
             mark = "PASS" if ok else "FAIL"
@@ -90,10 +94,43 @@ def test_cross_all_models():
         assert by_id["empty"] and by_id["ascii"], f"{key} failed basics"
 
 
-if __name__ == "__main__":
-    results = run()
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Compare all archived Unicode implementations")
+    parser.add_argument("--json", action="store_true", help="print a deterministic report")
+    parser.add_argument("--strict", action="store_true", help="exit 1 on any failed case")
+    args = parser.parse_args(argv)
+    results = run(verbose=not args.json)
+    failed = any(not ok for rows in results.values() for _, ok, _ in rows)
+    if args.json:
+        report = {
+            key: {
+                "passed": sum(ok for _, ok, _ in rows),
+                "total": len(rows),
+                "failures": {cid: detail for cid, ok, detail in rows if not ok},
+            }
+            for key, rows in results.items()
+        }
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return int(args.strict and failed)
     print("MATRIX (case x model):")
     print(f"{'case':24} " + " ".join(f"{k:>12}" for k, _, _ in MODELS))
     for i, (case_id, _, _) in enumerate(CASES):
         cells = ["PASS" if results[k][i][1] else "FAIL" for k, _, _ in MODELS]
         print(f"{case_id:24} " + " ".join(f"{c:>12}" for c in cells))
+    return int(args.strict and failed)
+
+
+def test_machine_report_and_strict_mode(capsys, monkeypatch):
+    fake = {"example": [("ascii", True, ""), ("flag", False, "mismatch")]}
+    monkeypatch.setitem(main.__globals__, "run", lambda *, verbose: fake)
+    assert main(["--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "example": {"passed": 1, "total": 2, "failures": {"flag": "mismatch"}}
+    }
+    assert main(["--strict", "--json"]) == 1
+    fake["example"].pop()
+    assert main(["--strict", "--json"]) == 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
